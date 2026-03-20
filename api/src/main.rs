@@ -1,3 +1,4 @@
+mod autoresearch;
 mod chain;
 mod db;
 mod routes;
@@ -38,6 +39,8 @@ async fn main() {
         .route("/rules", get(routes::list_rules))
         .route("/score", post(routes::score))
         .route("/benchmark", post(routes::benchmark))
+        .route("/research", post(routes::research))
+        .route("/research/results", get(routes::research_results))
         .with_state(state);
 
     let port = std::env::var("PORT").unwrap_or_else(|_| "3001".to_string());

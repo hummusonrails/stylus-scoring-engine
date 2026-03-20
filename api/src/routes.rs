@@ -4,6 +4,7 @@ use shared::{CorrelationPair, Entity, Rule, ScoringRequest, ScoringResult};
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::autoresearch::{self, ResearchRequest};
 use crate::chain::{ContractClient, ContractResponse, SolidityContractClient};
 use crate::db::Db;
 use crate::scoring;
@@ -199,4 +200,55 @@ pub async fn benchmark(
     }
 
     Json(BenchmarkResponse { benchmarks }).into_response()
+}
+
+pub async fn research(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<ResearchRequest>,
+) -> impl IntoResponse {
+    let api_key = match body.provider.as_str() {
+        "gemini" => match std::env::var("GEMINI_API_KEY") {
+            Ok(k) => k,
+            Err(_) => {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(serde_json::json!({"error": "GEMINI_API_KEY not set"})),
+                )
+                    .into_response()
+            }
+        },
+        _ => match std::env::var("ANTHROPIC_API_KEY") {
+            Ok(k) => k,
+            Err(_) => {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(serde_json::json!({"error": "ANTHROPIC_API_KEY not set"})),
+                )
+                    .into_response()
+            }
+        },
+    };
+    match autoresearch::run(&body, &state.db, &state.contract, &api_key).await {
+        Ok(experiments) => Json(experiments).into_response(),
+        Err(e) => {
+            tracing::error!("research error: {e}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": e.to_string()})),
+            )
+                .into_response()
+        }
+    }
+}
+
+pub async fn research_results(
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    match state.db.list_experiments() {
+        Ok(experiments) => Json(experiments).into_response(),
+        Err(e) => {
+            tracing::error!("db list experiments error: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }

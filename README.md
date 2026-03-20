@@ -108,6 +108,8 @@ Client → Axum API → loads rules from SQLite → calls Stylus + Solidity cont
 | GET | `/rules` | List all rules |
 | POST | `/score` | Score an entity against stored rules via the Stylus contract |
 | POST | `/benchmark` | Three-way comparison: offchain Rust, onchain Stylus, onchain Solidity |
+| POST | `/research` | Run AutoResearch LLM optimization loop |
+| GET | `/research/results` | List all past experiment results |
 
 ## Project structure
 
@@ -160,6 +162,40 @@ The `/benchmark` endpoint runs the same scoring algorithm (10 factors, 10 correl
 | Onchain Solidity | 810 | 1,027,635 | baseline onchain cost |
 
 Exact gas numbers vary by environment, but the relative savings are consistent. The heavier the computation, the wider the gap. Stylus executes iterative math and fixed-point arithmetic in WASM at near-native speed, while the EVM pays per-opcode costs that add up fast in loops. The score difference (953 vs 810) comes from Rust's `I40F24` fixed-point type being more precise than Solidity's integer division.
+
+## AutoResearch
+
+AutoResearch is an LLM-driven optimization loop that automatically improves the scoring engine's rule configuration. It uses Claude or Gemini to iteratively propose better rules, measures quality via **tier_spread** (standard deviation of scores across test entities), and verifies the final result onchain via the Stylus contract.
+
+```
+Seed rules → LLM proposes → evaluate tier_spread → keep if better → repeat → verify onchain
+```
+
+| Step | What happens |
+|:-----|:-------------|
+| 1. Baseline | Load current rules, compute tier_spread across test entities |
+| 2. LLM call | Send strategy + rules + metric to Claude/Gemini |
+| 3. Evaluate | Score all test entities with proposed rules |
+| 4. Keep/discard | Replace rules in DB only if tier_spread improves |
+| 5. Verify | Final rules verified onchain via Stylus contract |
+
+### AutoResearch endpoints
+
+| Method | Path | Description |
+|:-------|:-----|:------------|
+| POST | `/research` | Run the optimization loop (body: `test_entities`, `correlations`, `iterations`, `provider`) |
+| GET | `/research/results` | List all past experiment results |
+
+### Run the demo
+
+```bash
+# set your LLM API key
+export ANTHROPIC_API_KEY=sk-...  # or GEMINI_API_KEY=...
+
+# start devnode, deploy, then run the full demo
+pnpm devnode
+PROVIDER=claude bash scripts/demo.sh
+```
 
 ## Contributing
 
